@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Đánh giá độ phủ rừng huyện Bắc Yên (2022 - 2026)</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: "Segoe UI", Arial, sans-serif; }
+    body { display: flex; height: 100vh; overflow: hidden; color: #1f2933; }
+
+    #sidebar {
+      width: 360px;
+      background: #f8faf9;
+      border-right: 1px solid #d1d5db;
+      display: flex;
+      flex-direction: column;
+      padding: 16px;
+      overflow-y: auto;
+      z-index: 1000;
+    }
+    .header { background: #006822; color: #fff; padding: 14px; border-radius: 8px; margin-bottom: 14px; }
+    .header h1 { font-size: 16px; margin-bottom: 4px; }
+    .header p { font-size: 12px; color: #d8f3dc; }
+
+    .year-tabs { display: flex; gap: 6px; margin-bottom: 12px; }
+    .year-btn {
+      flex: 1; padding: 8px; border: 1px solid #006822; background: #fff;
+      color: #006822; font-weight: 600; border-radius: 6px; cursor: pointer; transition: 0.2s;
+    }
+    .year-btn.active, .year-btn:hover { background: #006822; color: #fff; }
+
+    .card { background: #fff; border: 1px solid #e5e7eb; border-radius: 8px; padding: 12px; margin-bottom: 12px; }
+    .card h3 { font-size: 13px; color: #006822; margin-bottom: 8px; border-bottom: 1px solid #edf2f7; padding-bottom: 4px; }
+    .stat-row { display: flex; justify-content: space-between; font-size: 13px; padding: 4px 0; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+
+    .opacity-box { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+    .opacity-box input { flex: 1; cursor: pointer; }
+
+    #map { flex: 1; height: 100%; }
+
+    .legend {
+      background: rgba(255, 255, 255, 0.95);
+      padding: 10px 12px;
+      border-radius: 8px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.18);
+      font-size: 12.5px;
+      line-height: 1.7;
+    }
+    .legend h4 { font-size: 13px; margin-bottom: 4px; color: #006822; }
+    #status-msg { font-size: 12px; color: #b45309; margin-bottom: 8px; display: none; }
+  </style>
+</head>
+<body>
+
+  <aside id="sidebar">
+    <div class="header">
+      <h1>Độ bao phủ rừng Bắc Yên</h1>
+      <p>Phân loại 4 lớp phủ qua ảnh vệ tinh (2022 – 2026)</p>
+    </div>
+
+    <div class="year-tabs">
+      <button class="year-btn" data-year="2022">2022</button>
+      <button class="year-btn" data-year="2025">2025</button>
+      <button class="year-btn active" data-year="2026">2026</button>
+    </div>
+
+    <div id="status-msg"></div>
+
+    <div class="card">
+      <h3>Thống kê diện tích năm <span id="lbl-year">2026</span> (km²)</h3>
+      <div class="stat-row">
+        <span><span class="dot" style="background:#006822"></span>Rừng rậm</span>
+        <strong id="val-dense">--</strong>
+      </div>
+      <div class="stat-row">
+        <span><span class="dot" style="background:#8FD18E"></span>Rừng thưa</span>
+        <strong id="val-sparse">--</strong>
+      </div>
+      <div class="stat-row">
+        <span><span class="dot" style="background:#9E6B1E"></span>Mặt đất</span>
+        <strong id="val-land">--</strong>
+      </div>
+      <div class="stat-row">
+        <span><span class="dot" style="background:#2B83BA"></span>Mặt nước</span>
+        <strong id="val-water">--</strong>
+      </div>
+      <div class="stat-row" style="border-top:1px solid #e5e7eb; margin-top:4px; padding-top:6px;">
+        <span>Tổng độ che phủ rừng</span>
+        <strong id="val-ratio" style="color:#006822">--</strong>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Độ trong suốt lớp phủ</h3>
+      <div class="opacity-box">
+        <span>0%</span>
+        <input type="range" id="opacity-slider" min="0" max="1" step="0.05" value="0.75" />
+        <span id="opacity-val">75%</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>Biến động diện tích 2022 – 2026 (km²)</h3>
+      <canvas id="areaChart" height="220"></canvas>
+    </div>
+
+    <div class="card" style="font-size: 12px; color: #52606d; line-height: 1.5;">
+      <strong>Hướng dẫn:</strong> Kéo thả để di chuyển, cuộn chuột để phóng to/thu nhỏ, bấm vào từng vùng trên bản đồ để xem loại lớp phủ và diện tích (km²).
+    </div>
+  </aside>
+
+  <div id="map"></div>
+
+  <script>
+    // =====================================================================
+    // 1. THAY SỐ LIỆU THẬT TỪ FILE EXCEL COLAB (Đơn vị: km²)
+    // =====================================================================
+    const statsData = {
+      "2022": { dense: 865.48, sparse: 181.96, land: 22.71, water: 26.26 },
+      "2025": { dense: 36.63, sparse: 568.34, land: 463.6, water: 27.87 },
+      "2026": { dense: 766.35, sparse: 272.55, land: 28.42, water: 29.13 }
+    };
+
+    // Mã lớp & màu sắc khớp chính xác với bảng lớp trên QGIS
+    const classConfig = {
+      0: { name: "Mặt đất",   color: "#9E6B1E" },
+      1: { name: "Rừng rậm",  color: "#006822" },
+      2: { name: "Rừng thưa", color: "#8FD18E" },
+      3: { name: "Mặt nước",  color: "#2B83BA" }
+    };
+
+    // =====================================================================
+    // 2. KHỞI TẠO BẢN ĐỒ LEAFLET (Huyện Bắc Yên, Sơn La)
+    // =====================================================================
+    const map = L.map("map").setView([21.25, 104.42], 11);
+
+    const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "© OpenStreetMap"
+    });
+    const satellite = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "© Esri World Imagery" }
+    ).addTo(map);
+
+    L.control.layers({ "Ảnh vệ tinh": satellite, "Bản đồ đường phố": osm }, null, { position: "topright" }).addTo(map);
+
+    // Chú giải nổi 4 lớp
+    const legend = L.control({ position: "bottomright" });
+    legend.onAdd = () => {
+      const div = L.DomUtil.create("div", "legend");
+      div.innerHTML = `
+        <h4>Chú giải lớp phủ</h4>
+        <div><span class="dot" style="background:#006822"></span>Rừng rậm</div>
+        <div><span class="dot" style="background:#8FD18E"></span>Rừng thưa</div>
+        <div><span class="dot" style="background:#9E6B1E"></span>Mặt đất</div>
+        <div><span class="dot" style="background:#2B83BA"></span>Mặt nước</div>
+      `;
+      return div;
+    };
+    legend.addTo(map);
+
+    // =====================================================================
+    // 3. TẢI VÀ HIỂN THỊ LỚP GEOJSON 4 LỚP THEO NĂM
+    // =====================================================================
+    let currentLayer = null;
+    let currentOpacity = 0.75;
+    const statusMsg = document.getElementById("status-msg");
+
+    async function loadYear(year) {
+      const s = statsData[year];
+      const total = s.dense + s.sparse + s.land + s.water;
+      const forestTotal = s.dense + s.sparse;
+
+      document.getElementById("lbl-year").textContent = year;
+      document.getElementById("val-dense").textContent  = s.dense.toFixed(2) + " km²";
+      document.getElementById("val-sparse").textContent = s.sparse.toFixed(2) + " km²";
+      document.getElementById("val-land").textContent   = s.land.toFixed(2) + " km²";
+      document.getElementById("val-water").textContent  = s.water.toFixed(2) + " km²";
+      document.getElementById("val-ratio").textContent  = `${forestTotal.toFixed(2)} km² (${((forestTotal / total) * 100).toFixed(1)}%)`;
+
+      if (currentLayer) map.removeLayer(currentLayer);
+
+      try {
+        statusMsg.style.display = "block";
+        statusMsg.textContent = `Đang tải lớp bản đồ năm ${year}...`;
+
+        const res = await fetch(`data/${year}.geojson`);
+        if (!res.ok) throw new Error(`Không tìm thấy data/${year}.geojson`);
+        const geojson = await res.json();
+
+        currentLayer = L.geoJSON(geojson, {
+          style: (feature) => {
+            const dn = feature.properties.DN;
+            const cfg = classConfig[dn] || { color: "#9ca3af" };
+            return { fillColor: cfg.color, color: cfg.color, weight: 0.5, fillOpacity: currentOpacity };
+          },
+          onEachFeature: (feature, layer) => {
+            const dn = feature.properties.DN;
+            const cfg = classConfig[dn] || { name: "Khác" };
+            const area = feature.properties.Dien_tich_km2;
+            const areaText = area !== undefined ? `${Number(area).toFixed(2)} km²` : "Xem bảng thống kê";
+            layer.bindPopup(`
+              <strong>Năm ${year}</strong><br/>
+              Lớp phủ: <b>${cfg.name}</b><br/>
+              Diện tích: <b>${areaText}</b>
+            `);
+          }
+        }).addTo(map);
+
+        map.fitBounds(currentLayer.getBounds());
+        statusMsg.style.display = "none";
+      } catch (err) {
+        statusMsg.style.display = "block";
+        statusMsg.textContent = `Chưa tải được data/${year}.geojson (hãy mở bằng Live Server hoặc GitHub Pages).`;
+      }
+    }
+
+    // Thanh trượt chỉnh độ mờ
+    const opacitySlider = document.getElementById("opacity-slider");
+    const opacityVal = document.getElementById("opacity-val");
+    opacitySlider.addEventListener("input", (e) => {
+      currentOpacity = parseFloat(e.target.value);
+      opacityVal.textContent = Math.round(currentOpacity * 100) + "%";
+      if (currentLayer) currentLayer.setStyle({ fillOpacity: currentOpacity });
+    });
+
+    // Nút chuyển năm
+    document.querySelectorAll(".year-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".year-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        loadYear(btn.dataset.year);
+      });
+    });
+
+    // =====================================================================
+    // 4. BIỂU ĐỒ SO SÁNH 4 LỚP QUA 3 NĂM
+    // =====================================================================
+    const years = ["2022", "2025", "2026"];
+    new Chart(document.getElementById("areaChart"), {
+      type: "bar",
+      data: {
+        labels: years,
+        datasets: [
+          { label: "Rừng rậm",  data: years.map(y => statsData[y].dense),  backgroundColor: "#006822" },
+          { label: "Rừng thưa", data: years.map(y => statsData[y].sparse), backgroundColor: "#8FD18E" },
+          { label: "Mặt đất",   data: years.map(y => statsData[y].land),   backgroundColor: "#9E6B1E" },
+          { label: "Mặt nước",  data: years.map(y => statsData[y].water),  backgroundColor: "#2B83BA" }
+        ]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 11 } } } },
+        scales: { y: { beginAtZero: true } }
+      }
+    });
+
+    loadYear("2026");
+  </script>
+</body>
+</html>
